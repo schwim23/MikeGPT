@@ -1,0 +1,60 @@
+services:
+  ollama:
+    image: ollama/ollama:latest
+    container_name: mikegpt-ollama
+    restart: unless-stopped
+    volumes:
+      - ollama_data:/root/.ollama
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 15s
+
+  ollama-init:
+    image: ollama/ollama:latest
+    container_name: mikegpt-ollama-init
+    restart: "no"
+    depends_on:
+      ollama:
+        condition: service_healthy
+    volumes:
+      - ollama_data:/root/.ollama
+    environment:
+      - OLLAMA_HOST=http://ollama:11434
+    entrypoint: >
+      sh -c "sleep 3 && ollama pull gemma4:e4b || ollama pull gemma3:4b"
+
+  searxng:
+    image: searxng/searxng:latest
+    container_name: mikegpt-searxng
+    restart: unless-stopped
+    volumes:
+      - ./searxng:/etc/searxng
+
+  server:
+    build: ./server
+    container_name: mikegpt-server
+    restart: unless-stopped
+    environment:
+      - OLLAMA_URL=http://ollama:11434
+      - SEARXNG_URL=http://searxng:8080
+      - PORT=3001
+    depends_on:
+      ollama:
+        condition: service_healthy
+      searxng:
+        condition: service_started
+
+  client:
+    build: ./client
+    container_name: mikegpt-client
+    restart: unless-stopped
+    ports:
+      - "8080:80"
+    depends_on:
+      - server
+
+volumes:
+  ollama_data:
